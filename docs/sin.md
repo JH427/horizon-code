@@ -2,7 +2,7 @@
 
 Use `-sin-model PATH` for one invocation. This selects the local SIN Qwen
 server instead of the normal launcher, for both interactive and headless use.
-It requires a working SIN checkout with `qwen --serve` support and a compatible
+It requires a working SIN checkout with `qwen --serve` or `pipeline --serve` support and a compatible
 local GGUF. Horizon does not install SIN, download weights, or change your
 launcher, settings, or services. **Switch back** by omitting all `-sin-*` flags.
 
@@ -24,6 +24,9 @@ go build -o "$scratch/horizon-code" ./cmd/horizon-code
   -prompt 'Call read_file on probe.txt, then reply with only its contents.'
 ```
 
+For the optional Qwen3.8-27B or Qwen3.6-35B hybrid engine, add `-sin-pipeline`
+after `-sin-model "$MODEL"` above and use a compatible hybrid GGUF.
+
 Look for the local SIN endpoint, a successful `read_file` call, `violet-73`
 in the answer, and server shutdown. A guessed answer without a tool call does
 not verify tool use. For the TUI, omit `-prompt` and its argument. For a CPU-only
@@ -44,6 +47,24 @@ for a trusted single-user session. Do not pre-start SIN: Horizon owns the child,
 refuses an already healthy endpoint, and stops its own process group on exit.
 Use a free port. The executable and weights must be trusted.
 
+### Hybrid pipeline
+
+`horizon-code -sin-model PATH -sin-pipeline` instead runs:
+
+```sh
+"$HOME/projects/sin/sin" pipeline "$MODEL" --serve 8090 --ctx 4096 --tools --mtp --tile 16 --width 3 --draft-vocab 65536 --prefix-cache
+```
+
+`-sin-command` and `-sin-port` still apply. The context is fixed at 4096 and
+two-branch caching is disabled. `--prefix-cache` instead lets SIN keep one
+GPU prompt checkpoint for a trusted single-user session. SIN reuses it only
+when the prefix token IDs match exactly and discards it on cancellation.
+Explicit `-sin-ctx=4096` and `-sin-branch-mib=0`
+are accepted; other values are rejected. SIN's Qwen XML adapter must expose
+standard streamed tool calls. Horizon does not parse raw XML replies.
+
+### Both modes
+
 Horizon checks `/health`, then verifies the resolved filename stem, owner
 `sin`, and context via `/v1/models` before sending prompts to
 `/v1/chat/completions` on `127.0.0.1`. Redirects are not followed. Conflicting
@@ -54,5 +75,12 @@ sent. Streamed tool calls and usage use the usual Horizon agent loop.
 Each reply gets at most one eighth of the context, capped at 4096 tokens
 (512 by default). Horizon reserves that space before each request. Context
 estimates are approximate; tool schemas, workspace instructions, and file
-contents also take space. If a request exceeds the budget, try a smaller
-workspace or increase `-sin-ctx` if the model and available memory allow it.
+contents also take space. At 4096, the agent checks estimated input against
+3584 tokens before each step and rejects reported total usage (including the
+reply) above 3584 afterward. Keep prompts and tool results small. For example,
+with default `safe` tools, no workspace instructions and a short prompt, the
+harness estimated about 1050 tokens before the first call (1180 with Git
+tools). These are JSON size estimates, not Qwen tokenizer measurements.
+Long file reads or command output can exhaust the next step's budget. For
+more context, omit `-sin-pipeline` and increase `-sin-ctx` if the conventional
+engine, model and memory allow it.

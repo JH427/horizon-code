@@ -41,12 +41,44 @@ func TestSINOptions(t *testing.T) {
 	}
 }
 
+func TestSINPipeline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hybrid model.gguf")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-sin-model", path, "-sin-pipeline", "-sin-port=8765", "-sin-command=custom-sin"}
+	want := []string{"pipeline", path, "--serve", "8765", "--ctx", "4096", "--tools", "--mtp", "--tile", "16", "--width", "3", "--draft-vocab", "65536", "--prefix-cache"}
+	for _, extra := range [][]string{nil, {"-sin-ctx=4096", "-sin-branch-mib=0"}} {
+		c, err := parseConfig(slices.Concat(args, extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(c.serverArgs, want) || c.serverCommand != "custom-sin" || c.model != "hybrid model" || c.sin.context != 4096 || c.sin.branchMiB != 0 || c.sin.completionLimit() != 512 {
+			t.Fatalf("unexpected pipeline config: %+v", c)
+		}
+	}
+	for _, bad := range []string{"-sin-ctx=8192", "-sin-branch-mib=64", "-sin-branch-mib=1", "-seed=1", "-model=other"} {
+		if _, err := parseConfig(append(args, bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if _, err := parseConfig([]string{"-sin-pipeline"}); err == nil {
+		t.Error("accepted pipeline without model")
+	}
+}
+
 // The child is the test executable, never SIN or a real model.
 func TestSINOwnedServer(t *testing.T) {
 	if os.Getenv("HORIZON_TEST_SIN_CHILD") == "1" {
 		serveFakeSIN(t)
 		return
 	}
+	for _, pipeline := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pipeline=%t", pipeline), func(t *testing.T) { testSINOwnedServer(t, pipeline) })
+	}
+}
+
+func testSINOwnedServer(t *testing.T, pipeline bool) {
 	dir := t.TempDir()
 	launcher := filepath.Join(dir, "sin")
 	path := filepath.Join(dir, "tiny.gguf")
@@ -69,7 +101,7 @@ func TestSINOwnedServer(t *testing.T) {
 	addr := l.Addr().String()
 	_, port, _ := net.SplitHostPort(addr)
 	l.Close()
-	c, err := parseConfig([]string{"-sin-model", path, "-sin-command", launcher, "-sin-port", port, "-workspace", dir, "-session-dir", t.TempDir(), "-startup-timeout", "5s", "-prompt", "List files"})
+	c, err := parseConfig([]string{fmt.Sprintf("-sin-pipeline=%t", pipeline), "-sin-model", path, "-sin-command", launcher, "-sin-port", port, "-workspace", dir, "-session-dir", t.TempDir(), "-startup-timeout", "5s", "-prompt", "List files"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +117,7 @@ func TestSINOwnedServer(t *testing.T) {
 }
 
 func serveFakeSIN(t *testing.T) {
-	args := os.Args[len(os.Args)-8:]
+	args := os.Args[slices.Index(os.Args, "--")+1:]
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"status":"ok"}`) })
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {

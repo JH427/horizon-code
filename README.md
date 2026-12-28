@@ -5,7 +5,8 @@ A local-first coding harness written in Go and tuned for Qwen3.8-27B on Horizon.
 [One-page technical explainer](docs/horizon-code-technical-explainer.html) — architecture, coding loop, THX-01 routing, safety boundaries, and benchmark evidence.
 
 **Local SIN:** `horizon-code -sin-model /path/to/model.gguf` starts and stops
-an owned loopback SIN server. Omit the SIN flags to switch back. See the
+an owned loopback SIN server. Add `-sin-pipeline` for the optional Qwen3.8-27B
+or Qwen3.6-35B hybrid engine (4096 tokens, trusted-session prefix cache). Omit the SIN flags to switch back. See the
 [SIN setup and smoke test](docs/sin.md).
 
 ## Direction
