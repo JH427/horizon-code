@@ -38,7 +38,8 @@ func TestShellCannotSelfAttestVerification(t *testing.T) {
 }
 
 func TestShellTreatsInspectionAsPotentialMutation(t *testing.T) {
-	result, err := NewShell(t.TempDir(), 1024, time.Second).Run(context.Background(), []byte(`{"command":"true","purpose":"inspect"}`))
+	// This checks mutation accounting, not login shell startup latency on CI.
+	result, err := NewShell(t.TempDir(), 1024, 10*time.Second).Run(context.Background(), []byte(`{"command":"true","purpose":"inspect"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
