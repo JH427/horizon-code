@@ -32,7 +32,9 @@ import (
 )
 
 type appConfig struct {
+	sin                   sinOptions
 	serverCommand         string
+	serverArgs            []string
 	baseURL               string
 	healthURL             string
 	model                 string
@@ -87,6 +89,7 @@ func parseConfig(arguments []string) (appConfig, error) {
 	}
 	flags := flag.NewFlagSet("horizon-code", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	config.sin.register(flags)
 	capability := string(capabilitySafe)
 	decisionMode := string(agent.DecisionOff)
 	flags.StringVar(&config.serverCommand, "server-command", serverCommand, "owned inference server launcher")
@@ -107,6 +110,9 @@ func parseConfig(arguments []string) (appConfig, error) {
 	flags.IntVar(&config.maxSteps, "max-steps", 0, "override the capability's per-turn model-step limit (1-256)")
 	flags.BoolVar(&config.lockAfterVerification, "lock-after-verification", false, "finalize after the first successful post-mutation verification (task-specific opt-in)")
 	if err := flags.Parse(arguments); err != nil {
+		return appConfig{}, err
+	}
+	if err := config.configureSIN(flags); err != nil {
 		return appConfig{}, err
 	}
 	config.capability = capabilityMode(capability)
@@ -206,8 +212,13 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 	}
 
 	healthClient := &http.Client{Timeout: 2 * time.Second}
+	if config.sin.enabled() {
+		healthClient.CheckRedirect = rejectSINRedirect
+		fmt.Fprintf(errorOutput, "Local SIN (greedy): %s\n", config.baseURL)
+	}
 	manager := server.NewManager(server.Config{
 		Command:         config.serverCommand,
+		Args:            config.serverArgs,
 		HealthURL:       config.healthURL,
 		StartupTimeout:  config.startup,
 		ShutdownTimeout: config.shutdown,
@@ -230,7 +241,7 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 		ResponseHeaderTimeout: 2 * time.Minute,
 		IdleConnTimeout:       90 * time.Second,
 	}
-	modelClient := model.NewClient(model.Config{
+	modelConfig := model.Config{
 		BaseURL:               config.baseURL,
 		Model:                 config.model,
 		Temperature:           1.0,
@@ -241,7 +252,14 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 		ReasoningBudgetTokens: 2048,
 		EnableThinking:        true,
 		PreserveThinking:      true,
-	}, &http.Client{Transport: transport})
+	}
+	httpClient := &http.Client{Transport: transport}
+	if config.sin.enabled() {
+		transport.Proxy = nil
+		httpClient.CheckRedirect = rejectSINRedirect
+		modelConfig = model.Config{Model: config.model, BaseURL: config.baseURL, SINContext: config.sin.context, MaxTokens: config.sin.completionLimit()}
+	}
+	modelClient := model.NewClient(modelConfig, httpClient)
 	verifyContext, cancelVerify := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelVerify()
 	if err := modelClient.Verify(verifyContext); err != nil {
@@ -254,6 +272,9 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 		}
 	}()
 	budget := agentBudget(config.capability)
+	if config.sin.enabled() {
+		budget.MaxContextTokens = min(budget.MaxContextTokens, modelClient.ContextSize()-config.sin.completionLimit())
+	}
 	if config.maxSteps > 0 {
 		budget.MaxSteps = config.maxSteps
 	}

@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	SINContext            int // Nonzero requires local SIN metadata and greedy chat settings.
 	BaseURL               string
 	Model                 string
 	Temperature           float64
@@ -129,7 +130,7 @@ type chatRequest struct {
 	Tools                 []toolWire      `json:"tools,omitempty"`
 	Stream                bool            `json:"stream"`
 	StreamOptions         streamOptions   `json:"stream_options"`
-	TimingsPerToken       bool            `json:"timings_per_token"`
+	TimingsPerToken       bool            `json:"timings_per_token,omitempty"`
 	Temperature           float64         `json:"temperature,omitempty"`
 	TopP                  float64         `json:"top_p,omitempty"`
 	TopK                  int             `json:"top_k,omitempty"`
@@ -155,6 +156,9 @@ type functionToolWire struct {
 }
 
 type streamChunk struct {
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 	Usage   *Usage   `json:"usage"`
 	Timings *Timings `json:"timings"`
 	Choices []struct {
@@ -178,8 +182,9 @@ type streamChunk struct {
 
 type modelsResponse struct {
 	Data []struct {
-		ID   string `json:"id"`
-		Meta struct {
+		Owner string `json:"owned_by"`
+		ID    string `json:"id"`
+		Meta  struct {
 			ContextSize int `json:"n_ctx"`
 		} `json:"meta"`
 	} `json:"data"`
@@ -225,6 +230,9 @@ func (client *Client) Verify(ctx context.Context) error {
 	for _, discovered := range models.Data {
 		served = append(served, discovered.ID)
 		if discovered.ID == client.config.Model {
+			if expected := client.config.SINContext; expected != 0 && (discovered.Owner != "sin" || discovered.Meta.ContextSize != expected) {
+				return fmt.Errorf("expected SIN model with context %d; got owner %q and context %d", expected, discovered.Owner, discovered.Meta.ContextSize)
+			}
 			client.contextSize = discovered.Meta.ContextSize
 			return nil
 		}
@@ -232,7 +240,16 @@ func (client *Client) Verify(ctx context.Context) error {
 	return fmt.Errorf("configured model %q is not served; endpoint reported %v", client.config.Model, served)
 }
 
-func (client *Client) Stream(ctx context.Context, request Request, emit func(Event)) (Response, error) {
+func (client *Client) chatBody(request Request) chatRequest {
+	// SIN is greedy. Never let a per-step reasoning or finalization
+	// override consume the prompt reserve.
+	if client.config.SINContext != 0 {
+		limit := client.config.MaxTokens
+		if n := request.InferenceOptions.MaxTokens; n != nil && *n > 0 {
+			limit = min(limit, *n)
+		}
+		return chatRequest{Model: client.config.Model, Messages: request.Messages, Stream: true, StreamOptions: streamOptions{IncludeUsage: true}, MaxTokens: &limit}
+	}
 	body := chatRequest{
 		Model:           client.config.Model,
 		Messages:        request.Messages,
@@ -268,6 +285,11 @@ func (client *Client) Stream(ctx context.Context, request Request, emit func(Eve
 	if request.InferenceOptions.MaxTokens != nil {
 		body.MaxTokens = request.InferenceOptions.MaxTokens
 	}
+	return body
+}
+
+func (client *Client) Stream(ctx context.Context, request Request, emit func(Event)) (Response, error) {
+	body := client.chatBody(request)
 	for _, tool := range request.Tools {
 		body.Tools = append(body.Tools, toolWire{
 			Type: "function",
@@ -325,6 +347,9 @@ func (client *Client) Stream(ctx context.Context, request Request, emit func(Eve
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			return Response{}, fmt.Errorf("decode chat stream event: %w", err)
+		}
+		if chunk.Error != nil {
+			return Response{}, fmt.Errorf("chat stream error: %s", chunk.Error.Message)
 		}
 		if chunk.Usage != nil {
 			result.Usage = *chunk.Usage
