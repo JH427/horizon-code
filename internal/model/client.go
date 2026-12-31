@@ -13,7 +13,8 @@ import (
 )
 
 type Config struct {
-	SINContext            int // Nonzero requires local SIN metadata and greedy chat settings.
+	SINForgeLink          bool // Only the local hybrid adapter supports system anchoring.
+	SINContext            int  // Nonzero requires local SIN metadata and greedy chat settings.
 	BaseURL               string
 	Model                 string
 	Temperature           float64
@@ -87,10 +88,15 @@ type Response struct {
 	Timings   *Timings
 }
 
+type PromptDetails struct {
+	CachedTokens *int `json:"cached_tokens"`
+}
+
 type Usage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptDetails    *PromptDetails `json:"prompt_tokens_details,omitempty"`
+	PromptTokens     int            `json:"prompt_tokens"`
+	CompletionTokens int            `json:"completion_tokens"`
+	TotalTokens      int            `json:"total_tokens"`
 }
 
 // Timings contains exact performance counters reported by llama.cpp. Pointer
@@ -125,6 +131,7 @@ type Event struct {
 }
 
 type chatRequest struct {
+	SINPrefix             string          `json:"sin_prefix,omitempty"`
 	Model                 string          `json:"model"`
 	Messages              []Message       `json:"messages"`
 	Tools                 []toolWire      `json:"tools,omitempty"`
@@ -248,7 +255,11 @@ func (client *Client) chatBody(request Request) chatRequest {
 		if n := request.InferenceOptions.MaxTokens; n != nil && *n > 0 {
 			limit = min(limit, *n)
 		}
-		return chatRequest{Model: client.config.Model, Messages: request.Messages, Stream: true, StreamOptions: streamOptions{IncludeUsage: true}, MaxTokens: &limit}
+		prefix := ""
+		if client.config.SINForgeLink {
+			prefix = "layered"
+		}
+		return chatRequest{SINPrefix: prefix, Model: client.config.Model, Messages: request.Messages, Stream: true, StreamOptions: streamOptions{IncludeUsage: true}, MaxTokens: &limit}
 	}
 	body := chatRequest{
 		Model:           client.config.Model,
@@ -408,6 +419,12 @@ func (client *Client) Stream(ctx context.Context, request Request, emit func(Eve
 		return Response{}, errors.New("chat stream was stopped by content filtering")
 	default:
 		return Response{}, fmt.Errorf("chat stream ended with unsupported finish reason %q", finishReason)
+	}
+	if client.config.SINContext != 0 && client.config.SINForgeLink {
+		details := result.Usage.PromptDetails
+		if details == nil || details.CachedTokens == nil || *details.CachedTokens < 0 || *details.CachedTokens >= result.Usage.PromptTokens {
+			return Response{}, errors.New("missing or invalid SIN FORGELINK cache receipt")
+		}
 	}
 	seenCallIDs := make(map[string]struct{}, len(calls))
 	for index := 0; index < len(calls); index++ {

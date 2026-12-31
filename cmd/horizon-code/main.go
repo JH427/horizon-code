@@ -257,7 +257,7 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 	if config.sin.enabled() {
 		transport.Proxy = nil
 		httpClient.CheckRedirect = rejectSINRedirect
-		modelConfig = model.Config{Model: config.model, BaseURL: config.baseURL, SINContext: config.sin.context, MaxTokens: config.sin.completionLimit()}
+		modelConfig = model.Config{Model: config.model, BaseURL: config.baseURL, SINContext: config.sin.context, SINForgeLink: config.sin.forgeLink, MaxTokens: config.sin.completionLimit()}
 	}
 	modelClient := model.NewClient(modelConfig, httpClient)
 	verifyContext, cancelVerify := context.WithTimeout(ctx, 10*time.Second)

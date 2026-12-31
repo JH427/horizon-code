@@ -63,6 +63,8 @@ Explicit `-sin-ctx=4096` and `-sin-branch-mib=0`
 are accepted; other values are rejected. SIN's Qwen XML adapter must expose
 standard streamed tool calls. Horizon does not parse raw XML replies.
 
+See [FORGELINK](forgelink.md) for the optional `-sin-forgelink` hybrid flag. It switches to Quad tile 128 and keeps a second system-prefix checkpoint for repeated tool calls.
+
 ### Both modes
 
 Horizon checks `/health`, then verifies the resolved filename stem, owner

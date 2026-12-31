@@ -1,0 +1,9 @@
+{"Arm":"base","Session":0,"Task":0,"Millis":5160,"FirstEditMS":3719,"Recovery":false,"Cached":[0,752,856],"Prompt":[753,857,962],"Output":[59,41,2]}
+{"Arm":"base","Session":1,"Task":0,"Millis":5150,"FirstEditMS":3707,"Recovery":false,"Cached":[0,752,856],"Prompt":[753,857,962],"Output":[59,40,2]}
+{"Arm":"base","Session":1,"Task":1,"Millis":5237,"FirstEditMS":3754,"Recovery":false,"Cached":[0,752,860],"Prompt":[755,861,966],"Output":[61,40,2]}
+{"Arm":"quad","Session":0,"Task":0,"Millis":3252,"FirstEditMS":2178,"Recovery":false,"Cached":[0,752,848],"Prompt":[753,857,962],"Output":[59,41,2]}
+{"Arm":"quad","Session":1,"Task":0,"Millis":3363,"FirstEditMS":2257,"Recovery":false,"Cached":[0,752,848],"Prompt":[753,857,962],"Output":[59,40,2]}
+{"Arm":"quad","Session":1,"Task":1,"Millis":3439,"FirstEditMS":2327,"Recovery":false,"Cached":[0,752,848],"Prompt":[755,861,966],"Output":[61,40,2]}
+{"Arm":"layered","Session":0,"Task":0,"Millis":3296,"FirstEditMS":2211,"Recovery":false,"Cached":[0,752,848],"Prompt":[753,857,962],"Output":[59,41,2]}
+{"Arm":"layered","Session":1,"Task":0,"Millis":3374,"FirstEditMS":2290,"Recovery":false,"Cached":[0,752,848],"Prompt":[753,857,962],"Output":[59,40,2]}
+{"Arm":"layered","Session":1,"Task":1,"Millis":1875,"FirstEditMS":755,"Recovery":false,"Cached":[688,752,848],"Prompt":[755,861,966],"Output":[61,40,2]}

@@ -151,3 +151,22 @@ func serveFakeSIN(t *testing.T) {
 	})
 	t.Fatal(http.ListenAndServe("127.0.0.1:"+args[3], mux))
 }
+
+func TestSINForgeLink(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.gguf")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-sin-model", path, "-sin-forgelink"}
+	if _, err := parseConfig(args); err == nil {
+		t.Fatal("accepted conventional backend")
+	}
+	c, err := parseConfig(append(args, "-sin-pipeline"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"pipeline", path, "--serve", "8090", "--ctx", "4096", "--tools", "--mtp", "--tile", "128", "--width", "3", "--draft-vocab", "65536", "--prefix-cache", "--quad", "--forgelink"}
+	if !c.sin.forgeLink || !slices.Equal(c.serverArgs, want) {
+		t.Fatalf("wrong launcher: %v", c.serverArgs)
+	}
+}
