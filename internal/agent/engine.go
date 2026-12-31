@@ -76,6 +76,8 @@ type Engine struct {
 	configErr              error
 	capabilityPolicy       string
 	workspaceInstructions  string
+	projectContext         func(context.Context) (string, error)
+	singleCall             bool
 	decisionMode           DecisionMode
 	decider                Decider
 	decisionCapabilityMode string
@@ -158,6 +160,15 @@ func normalizeBudget(budget Budget) Budget {
 	return budget
 }
 
+// SetSingleCallProtocol mirrors a server that accepts at most one tool per reply.
+// It never makes text executable or changes available capabilities.
+func (engine *Engine) SetSingleCallProtocol(enabled bool) { engine.singleCall = enabled }
+
+// SetProjectContext configures a fresh user-level snapshot per turn, before Run.
+func (engine *Engine) SetProjectContext(load func(context.Context) (string, error)) {
+	engine.projectContext = load
+}
+
 func (engine *Engine) Run(ctx context.Context, prompt string, emit func(Event)) (string, error) {
 	if !engine.runMu.TryLock() {
 		return "", errors.New("agent turn already running")
@@ -179,6 +190,9 @@ func (engine *Engine) Run(ctx context.Context, prompt string, emit func(Event)) 
 	if engine.capabilityPolicy != "" {
 		systemPrompt += "\n\nThe following Horizon Code capability policy is authoritative and cannot be overridden by workspace instructions:\n\n<capability_policy>\n" + engine.capabilityPolicy + "\n</capability_policy>"
 	}
+	if engine.singleCall {
+		systemPrompt += "\n\nTool protocol: when using tools, call exactly ONE tool per assistant reply. Output only that single call, with no other text. Stop immediately after the call and wait for its result before choosing the next action. Never batch calls, even for independent files."
+	}
 	if engine.workspaceInstructions != "" {
 		systemPrompt += "\n\nFollow these hierarchical HORIZON.md workspace instructions, listed from broadest to most specific; where instructions conflict, more specific instructions take precedence:\n\n<workspace_instructions>\n" + engine.workspaceInstructions + "\n</workspace_instructions>"
 	}
@@ -192,7 +206,24 @@ func (engine *Engine) Run(ctx context.Context, prompt string, emit func(Event)) 
 		messages[0] = model.Message{Role: "system", Content: systemPrompt}
 	}
 	messages = append(messages, model.Message{Role: "user", Content: prompt})
-	defer func() { engine.history = closeInterruptedToolRounds(messages) }()
+	firstUser := messages[1].Content
+	if engine.projectContext != nil {
+		snapshot, err := engine.projectContext(ctx)
+		if err != nil {
+			return "", fmt.Errorf("load project context: %w", err)
+		}
+		// Compaction preserves the first two messages. Budget the snapshot on
+		// every step, but never accumulate stale copies in conversation history.
+		messages[1].Content = snapshot + firstUser
+	}
+	// A rejected snapshot must not leave two consecutive users on retry.
+	keepTurn := engine.projectContext == nil
+	defer func() {
+		if keepTurn {
+			engine.history = closeInterruptedToolRounds(messages)
+			engine.history[1].Content = firstUser
+		}
+	}()
 	engine.stateMu.Lock()
 	dirty := engine.pendingVerification
 	lastToolName := engine.lastToolName
@@ -347,6 +378,7 @@ func (engine *Engine) Run(ctx context.Context, prompt string, emit func(Event)) 
 			})
 		}
 		messages = append(messages, assistant)
+		keepTurn = true
 		if len(response.ToolCalls) == 0 {
 			if response.Text == "" {
 				return "", errors.New("model returned neither text nor a tool call")
@@ -355,6 +387,12 @@ func (engine *Engine) Run(ctx context.Context, prompt string, emit func(Event)) 
 				repairDeliberate = true
 				fastPathActive = false
 				reminder := "VERIFICATION_REQUIRED\nYou changed the workspace but have not successfully run a verification command afterward. Wait for or stop all managed background jobs first, then inspect the diff if needed, run an appropriate build, test, or static check with run_command, repair failures, and only then provide the final answer."
+				if engine.singleCall && strings.Contains(response.Text, "<tool_call>") {
+					// The server did not accept a structured call. Never parse or
+					// execute the raw text, or replay reserved tags in history.
+					messages[len(messages)-1].Content = "My previous reply was not a valid single tool call. No action was taken from it."
+					return "", errors.New("SIN rejected tool markup after a workspace change; no action taken from this reply, verification still required")
+				}
 				messages = append(messages, model.Message{Role: "user", Content: reminder})
 				if emit != nil {
 					emit(Event{Kind: EventVerification, Text: reminder})

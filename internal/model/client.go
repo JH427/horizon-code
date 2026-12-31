@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	SINSource             bool // Explicitly anchor the trusted source prefix instead of the system alone.
 	SINForgeLink          bool // Only the local hybrid adapter supports system anchoring.
 	SINContext            int  // Nonzero requires local SIN metadata and greedy chat settings.
 	BaseURL               string
@@ -247,6 +248,25 @@ func (client *Client) Verify(ctx context.Context) error {
 	return fmt.Errorf("configured model %q is not served; endpoint reported %v", client.config.Model, served)
 }
 
+// Compaction can place a user-level summary beside another user message.
+// SIN hybrid expects alternating roles; join plain user turns only on the wire.
+// Never fold a tool result or promote user content into the system segment.
+func adjacentUsers(messages []Message) []Message {
+	out := make([]Message, 0, len(messages))
+	plain := func(m Message) bool {
+		return m.Role == "user" && m.ToolCallID == "" && m.ReasoningContent == "" && len(m.ToolCalls) == 0
+	}
+	for _, m := range messages {
+		last := len(out) - 1
+		if last >= 0 && plain(m) && plain(out[last]) {
+			out[last].Content += "\n\n" + m.Content
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 func (client *Client) chatBody(request Request) chatRequest {
 	// SIN is greedy. Never let a per-step reasoning or finalization
 	// override consume the prompt reserve.
@@ -258,6 +278,10 @@ func (client *Client) chatBody(request Request) chatRequest {
 		prefix := ""
 		if client.config.SINForgeLink {
 			prefix = "layered"
+			request.Messages = adjacentUsers(request.Messages)
+			if client.config.SINSource {
+				prefix = "source"
+			}
 		}
 		return chatRequest{SINPrefix: prefix, Model: client.config.Model, Messages: request.Messages, Stream: true, StreamOptions: streamOptions{IncludeUsage: true}, MaxTokens: &limit}
 	}

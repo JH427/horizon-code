@@ -55,15 +55,16 @@ Use a free port. The executable and weights must be trusted.
 "$HOME/projects/sin/sin" pipeline "$MODEL" --serve 8090 --ctx 4096 --tools --mtp --tile 16 --width 3 --draft-vocab 65536 --prefix-cache
 ```
 
-`-sin-command` and `-sin-port` still apply. The context is fixed at 4096 and
+`-sin-command` and `-sin-port` still apply. The default context is 4096 and
 two-branch caching is disabled. `--prefix-cache` instead lets SIN keep one
 GPU prompt checkpoint for a trusted single-user session. SIN reuses it only
 when the prefix token IDs match exactly and discards it on cancellation.
-Explicit `-sin-ctx=4096` and `-sin-branch-mib=0`
-are accepted; other values are rejected. SIN's Qwen XML adapter must expose
+With `make pipeline-long pipeline27-long` (tile 16) or `make quad-long` (FORGELINK), `-sin-ctx 16384` selects the
+larger window with or without `-sin-forgelink`. Only 4096 and 16384 are
+accepted in hybrid mode; `-sin-branch-mib` must be zero if specified. SIN's Qwen XML adapter must expose
 standard streamed tool calls. Horizon does not parse raw XML replies.
 
-See [FORGELINK](forgelink.md) for the optional `-sin-forgelink` hybrid flag. It switches to Quad tile 128 and keeps a second system-prefix checkpoint for repeated tool calls.
+See [FORGELINK](forgelink.md) for the optional `-sin-forgelink` hybrid flag. It switches to Quad tile 128 and keeps a second checkpoint for repeated tool calls. Repeat `-sin-source PATH` to explicitly include small trusted workspace files.
 
 ### Both modes
 
@@ -83,6 +84,6 @@ reply) above 3584 afterward. Keep prompts and tool results small. For example,
 with default `safe` tools, no workspace instructions and a short prompt, the
 harness estimated about 1050 tokens before the first call (1180 with Git
 tools). These are JSON size estimates, not Qwen tokenizer measurements.
-Long file reads or command output can exhaust the next step's budget. For
-more context, omit `-sin-pipeline` and increase `-sin-ctx` if the conventional
-engine, model and memory allow it.
+Long file reads or command output can exhaust the next step's budget. At
+16384, the reply reserve is 2048 and the agent budget is 14336. Check
+that the engine, model and available memory support the larger context.

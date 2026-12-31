@@ -141,3 +141,34 @@ func TestEngineCarriesPendingVerificationAcrossTurns(t *testing.T) {
 		t.Fatalf("answer = %q", answer)
 	}
 }
+
+type invalidBatchModel struct{ verificationModel }
+
+func (m *invalidBatchModel) Stream(ctx context.Context, req model.Request, emit func(model.Event)) (model.Response, error) {
+	if m.step == 1 {
+		m.requests = append(m.requests, req)
+		m.step++
+		return model.Response{Text: strings.Repeat("<tool_call>ignored</tool_call>", 2)}, nil
+	}
+	return m.verificationModel.Stream(ctx, req, emit)
+}
+
+func TestSingleCallInvalidBatchNotReplayed(t *testing.T) {
+	fake := &invalidBatchModel{}
+	engine := NewEngine(fake, []Tool{resultTool{name: "edit_file", result: tools.Result{Content: "ok", Changed: true}}, resultTool{name: "run_command", result: tools.Result{Content: "PASS", Verified: true}}}, 5)
+	engine.SetSingleCallProtocol(true)
+	var calls []string
+	_, err := engine.Run(t.Context(), "edit then test", func(e Event) {
+		if e.Kind == EventToolStarted {
+			calls = append(calls, e.ToolName)
+		}
+	})
+	if err == nil || !strings.Contains(err.Error(), "verification still required") || strings.Join(calls, ",") != "edit_file" || len(fake.requests) != 2 || !engine.pendingVerification {
+		t.Fatalf("calls=%v err=%v", calls, err)
+	}
+	for _, m := range engine.history {
+		if strings.Contains(m.Content, "<tool_call>") {
+			t.Fatal("retained rejected markup")
+		}
+	}
+}
