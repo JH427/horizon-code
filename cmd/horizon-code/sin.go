@@ -14,12 +14,13 @@ import (
 type sinOptions struct {
 	modelPath, command       string
 	port, context, branchMiB int
-	pipeline                 bool
+	pipeline, forgeLink      bool
 }
 
 func (s *sinOptions) register(flags *flag.FlagSet) {
 	flags.StringVar(&s.modelPath, "sin-model", "", "use local SIN with this GGUF file")
 	flags.BoolVar(&s.pipeline, "sin-pipeline", false, "use SIN hybrid pipeline with -sin-model (4096 context, no branch cache)")
+	flags.BoolVar(&s.forgeLink, "sin-forgelink", false, "use experimental SIN system-prefix reuse and Quad prefill (requires -sin-pipeline)")
 	flags.StringVar(&s.command, "sin-command", "", "SIN executable (default ~/projects/sin/sin)")
 	flags.IntVar(&s.port, "sin-port", 8090, "SIN loopback port")
 	flags.IntVar(&s.context, "sin-ctx", 4096, "SIN context tokens")
@@ -56,6 +57,9 @@ func (c *appConfig) configureSIN(flags *flag.FlagSet) error {
 	if s.port < 1 || s.port > 65535 || s.context < 4096 || s.context > 16384 || s.branchMiB < 0 || s.branchMiB > 4096 {
 		return errors.New("SIN requires port 1-65535, context 4096-16384 and branch MiB 0-4096")
 	}
+	if s.forgeLink && !s.pipeline {
+		return errors.New("-sin-forgelink requires -sin-pipeline")
+	}
 	if s.pipeline {
 		if s.context != 4096 || (branchSet && s.branchMiB != 0) {
 			return errors.New("-sin-pipeline requires -sin-ctx=4096 and -sin-branch-mib=0")
@@ -91,7 +95,14 @@ func (c *appConfig) configureSIN(flags *flag.FlagSet) error {
 	c.model = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	c.serverCommand = s.command
 	if s.pipeline {
-		c.serverArgs = []string{"pipeline", path, "--serve", port, "--ctx", "4096", "--tools", "--mtp", "--tile", "16", "--width", "3", "--draft-vocab", "65536", "--prefix-cache"}
+		tile := "16"
+		if s.forgeLink {
+			tile = "128"
+		}
+		c.serverArgs = []string{"pipeline", path, "--serve", port, "--ctx", "4096", "--tools", "--mtp", "--tile", tile, "--width", "3", "--draft-vocab", "65536", "--prefix-cache"}
+		if s.forgeLink {
+			c.serverArgs = append(c.serverArgs, "--quad", "--forgelink")
+		}
 	} else {
 		c.serverArgs = []string{"qwen", path, "--serve", port, "--ctx", strconv.Itoa(s.context), "--branch-mib", strconv.Itoa(s.branchMiB)}
 	}

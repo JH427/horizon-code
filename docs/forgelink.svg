@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 350" role="img" aria-labelledby="title desc">
+  <title id="title">Horizon Code and SIN: time for three verified settings edits</title>
+  <desc id="desc">Median elapsed times across four synthetic rounds: existing 15.342 seconds, Quad automatic 9.927, Quad system only 10.021, Quad layered 8.509. Lower is better.</desc>
+  <rect width="800" height="350" rx="16" fill="#101822"/>
+  <g fill="#ecf2fa" font-family="system-ui,sans-serif">
+    <text x="28" y="42" font-size="23" font-weight="700">Three verified edits · median seconds</text>
+    <text x="28" y="70" font-size="15" fill="#bdcadc">Strix Halo 8060S   /   Qwen3.6-35B-A3B   /   lower is better</text>
+    <g fill="none" stroke="#34465a"><path d="M210 92v184m120-184v184m120-184v184m120-184v184m120-184v184"/></g>
+    <g font-size="16">
+      <text x="28" y="120">Existing · tile 16</text><rect x="210" y="101" width="460.26" height="25" rx="3" fill="#93a7c3"/><text x="681" y="120">15.342</text>
+      <text x="28" y="166">Quad · automatic</text><rect x="210" y="147" width="297.81" height="25" rx="3" fill="#85ade9"/><text x="519" y="166">9.927</text>
+      <text x="28" y="212">Quad · system only</text><rect x="210" y="193" width="300.63" height="25" rx="3" fill="#85ade9"/><text x="522" y="212">10.021</text>
+      <text x="28" y="258" font-weight="700">Quad · layered</text><rect x="210" y="239" width="255.27" height="25" rx="3" fill="#51d9ba"/><text x="476" y="258" font-weight="700">8.509</text>
+    </g>
+    <g fill="#bdcadc" font-size="14" text-anchor="middle"><text x="210" y="294">0</text><text x="330" y="294">4</text><text x="450" y="294">8</text><text x="570" y="294">12</text><text x="690" y="294">16</text></g>
+    <text x="28" y="329" font-size="14" fill="#bdcadc">Four synthetic rounds per arm · includes tool calls and go test · excludes server startup</text>
+  </g>
+</svg>
