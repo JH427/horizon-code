@@ -200,6 +200,18 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
+	var projectContext func(context.Context) (string, error)
+	if len(config.sin.sources) != 0 {
+		root, err := os.OpenRoot(config.workspace)
+		if err != nil {
+			return fmt.Errorf("open SIN workspace: %w", err)
+		}
+		defer root.Close()
+		projectContext = func(ctx context.Context) (string, error) {
+			return config.sin.sources.snapshot(ctx, root)
+		}
+	}
+
 	var decider agent.Decider
 	if config.decisionMode == agent.DecisionShadow || config.decisionMode == agent.DecisionActive {
 		decisionClient, err := decision.NewClient(decision.Config{
@@ -257,7 +269,11 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 	if config.sin.enabled() {
 		transport.Proxy = nil
 		httpClient.CheckRedirect = rejectSINRedirect
-		modelConfig = model.Config{Model: config.model, BaseURL: config.baseURL, SINContext: config.sin.context, SINForgeLink: config.sin.forgeLink, MaxTokens: config.sin.completionLimit()}
+		modelConfig = model.Config{
+			Model: config.model, BaseURL: config.baseURL, SINContext: config.sin.context,
+			SINForgeLink: config.sin.forgeLink, SINSource: projectContext != nil,
+			MaxTokens: config.sin.completionLimit(),
+		}
 	}
 	modelClient := model.NewClient(modelConfig, httpClient)
 	verifyContext, cancelVerify := context.WithTimeout(ctx, 10*time.Second)
@@ -279,6 +295,8 @@ func run(config appConfig, output, errorOutput io.Writer) error {
 		budget.MaxSteps = config.maxSteps
 	}
 	engine := agent.NewEngineWithBudget(modelClient, availableTools, budget)
+	engine.SetProjectContext(projectContext)
+	engine.SetSingleCallProtocol(config.sin.forgeLink)
 	engine.SetCapabilityPolicy(capabilityInstructions(config.capability))
 	engine.SetLockAfterVerification(config.lockAfterVerification)
 	if err := engine.ConfigureDecisionPolicy(agent.DecisionPolicyConfig{

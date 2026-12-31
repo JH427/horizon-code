@@ -11,11 +11,27 @@ go build -o horizon-code ./cmd/horizon-code
   -sin-pipeline -sin-forgelink -capability safe -workspace /path/to/workspace
 ```
 
-Horizon starts and stops its own loopback child. `-sin-forgelink` selects Quad tile 128 and a second checkpoint with `--forgelink`. Width 3, 65,536 proposal rows, 4,096 context and the normal response reserve stay in force. Omit `-sin-forgelink` to go back to the ordinary tile-16 pipeline. No change to the default server when SIN flags are omitted.
+Horizon starts and stops its own loopback child. `-sin-forgelink` selects Quad tile 128 and a second checkpoint with `--forgelink`. Width 3, 65,536 proposal rows, 4,096 default context and the one-eighth response reserve stay in force. Use `-sin-ctx 16384` with `make quad-long` for a 2,048-token reserve. Omit `-sin-forgelink` to go back to the ordinary tile-16 pipeline. No change to the default server when SIN flags are omitted.
 
-The existing tool registration order and hierarchical `HORIZON.md` content form a stable system segment. Go encodes tool parameter map keys deterministically. User edits, file contents returned by tools and verification results remain ordinary later messages. No project walk or extra source upload. The local client sends `sin_prefix: "layered"` and requires `usage.prompt_tokens_details.cached_tokens` in the final streamed usage. The count is not subtracted from the context budget. An unsupported server or bad receipt fails the request rather than changing backends or dispatching unverified tool calls.
+The existing tool registration order and hierarchical `HORIZON.md` content form a stable system segment. Go encodes tool parameter map keys deterministically. User edits, file contents returned by tools and verification results remain ordinary later messages. No project walk or extra source upload by default. The local client sends `sin_prefix: "layered"` and requires `usage.prompt_tokens_details.cached_tokens` in the final streamed usage. The count is not subtracted from the context budget. An unsupported server or bad receipt fails the request rather than changing backends or dispatching unverified tool calls.
 
 SIN uses the longest matching checkpoint from a single live branch. A different task can still reuse the initial segment; later tool calls can reuse more of the conversation. Both checks include exact token IDs through the next successor and the predictor mode. A changed revision marker within the system root invalidates it; an edit after the checkpoint is replayed. This is **not** a Git or filesystem watcher. Restart to reload workspace instructions, or to change workspaces and trust boundaries. Do not use a shared service. The additional device allocation depends on model architecture, not repository size.
+
+## FORGELINK III: explicit project context
+
+With a SIN build supporting `sin_prefix: "source"`, list small trusted files in dependency order (dependencies first):
+
+```sh
+./horizon-code -sin-command /path/to/sin -sin-model /path/to/model.gguf \
+  -sin-pipeline -sin-forgelink -sin-ctx 16384 -workspace /path/to/workspace \
+  -sin-source go.mod -sin-source pkg/types.go -sin-source pkg/parser.go
+```
+
+`-sin-source` requires `-sin-forgelink` and selects `source` instead of `layered`, with the same receipt requirement. Only the named paths are read for this snapshot. There is no dependency discovery, glob expansion, Git lookup or ignore filtering for selection. Do not select secrets. Use a trusted tree: this is not a sandbox against concurrent writers, hard links or bind mounts.
+
+- Up to eight distinct clean workspace-relative paths (256 bytes each), regular UTF-8 files without NULs or symlink components. Combined limits: 8 KiB raw and 12 KiB of encoded JSON lines. Missing, unsafe or oversized inputs fail the turn; no truncation or stale fallback. The normal context budget still applies.
+- Each user turn rereads the files in flag order. `FORGELINK_SOURCE_V1` includes a SHA-256 revision over ordered JSON lines containing paths and contents, not timestamps or a Git commit. Changing a selected byte, path or order changes the prefix. Unselected edits do not. Exact token checks still govern reuse.
+- The snapshot prefixes the first user message for model requests only. It is not a system instruction or a stored history entry. It stays fixed across tool calls until the next user turn; use tool results for newer edits. Model replies and tool events can still quote data in session logs. `HORIZON.md` instructions continue to load separately at startup.
 
 ## Isolated edit-and-test pilot
 
@@ -80,3 +96,18 @@ One additional [short round](forgelink-first.jsonl) per arm with `HORIZON_PILOT_
 | Layered | 2,290 | 755 |
 
 This is one observation per cell, not a percentile or an expected interactive speedup. Layered did not improve the revision miss against Quad auto. It restored 688 system IDs on the second task, then 752 and 848 on tool follow-ups. Like the recovery run it uses a separate timing block, not additional samples for the main comparison.
+
+## Source-revision integration test
+
+With an isolated `make quad-long` server at `--ctx 16384 --quad --tile 128 --prefix-cache --forgelink --mtp --tools --width 3 --draft-vocab 65536` and no prior requests, exercise the Go snapshot loader, actual HTTP client and cache receipts above 4,096 input IDs:
+
+```sh
+HORIZON_SOURCE_PORT=8090 HORIZON_SOURCE_MODEL="$(basename "$MODEL" .gguf)" \
+  go test -count=1 -v -run '^TestSINSourceLive$' ./cmd/horizon-code
+```
+
+The fixture selects a synthetic arithmetic table and a configuration file. It changes the question on the second call, rewrites a six-letter value without changing file size on the third, and changes the question again on the fourth. It requires the exact value after every request and a cold/hit/cold/hit pattern with both hits restoring over 4,096 IDs. No tools are executed. This is a cache-correctness probe, not a general retrieval benchmark. A separate [PROVING GROUND](proving.md) test exercises multi-file agent edits.
+
+The 35B Q4_K_XL probe on Strix Halo completed all four checks. Input lengths were 4,563 / 4,560 / 4,562 / 4,559 IDs; restored counts **0 / 4,512 / 0 / 4,512**. Elapsed times through response were 11,433 / 300 / 11,710 / 301 ms respectively. This highly repetitive fixture uses two synthetic values and tiny outputs. Do not extrapolate to real project latency. It tests the source protocol directly, not a four-turn agent conversation.
+
+The opt-in FORGELINK agent instructs the model to wait after one tool call. Raw XML is never treated as executable. When a malformed reply interrupts required verification, the agent stops with an error and leaves verification pending rather than replaying rejected tool-call markup. This does not add a command or a tool to any capability level. The older edit pilot predates that prompt change.

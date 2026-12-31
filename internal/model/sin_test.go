@@ -64,3 +64,25 @@ func TestSINForgeLinkReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestSINSourceExplicitOnly(t *testing.T) {
+	req := Request{Messages: []Message{{Role: "user", Content: "FORGELINK_SOURCE_V1 sha256="}}}
+	cfg := Config{SINContext: 16384, SINForgeLink: true, MaxTokens: 2048}
+	if NewClient(cfg, nil).chatBody(req).SINPrefix != "layered" {
+		t.Fatal("prompt selected source mode")
+	}
+	cfg.SINSource = true
+	body := NewClient(cfg, nil).chatBody(Request{})
+	if body.SINPrefix != "source" || *body.MaxTokens != 2048 {
+		t.Fatal("expected explicit 16K source mode")
+	}
+}
+
+func TestSINSourceAdjacentUsers(t *testing.T) {
+	msgs := []Message{{Role: "system", Content: "policy"}, {Role: "user", Content: "source and task"}, {Role: "user", Content: "summary"}, {Role: "assistant", Content: "ok"}, {Role: "user", Content: "next"}}
+	c := NewClient(Config{SINContext: 16384, SINForgeLink: true, SINSource: true}, nil)
+	got := c.chatBody(Request{Messages: msgs}).Messages
+	if len(got) != 4 || got[0].Content != "policy" || got[1].Content != "source and task\n\nsummary" || got[3].Content != "next" || msgs[1].Content != "source and task" {
+		t.Fatal("summary must remain user data and not modify history")
+	}
+}

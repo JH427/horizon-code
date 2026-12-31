@@ -198,3 +198,68 @@ func hasEvent(events []Event, kind EventKind) bool {
 	}
 	return false
 }
+
+func TestProjectContextRefresh(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "marker.txt"), []byte("green"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &scriptedModel{}
+	engine := NewEngine(fake, []Tool{tools.NewReadFile(workspace, 100)}, 4)
+	loads := 0
+	engine.SetProjectContext(func(context.Context) (string, error) {
+		loads++
+		if loads == 1 {
+			return "v1:", nil
+		}
+		if loads == 2 {
+			return "v2:", nil
+		}
+		return "", os.ErrNotExist
+	})
+	for _, prompt := range []string{"first", "second"} {
+		if _, err := engine.Run(t.Context(), prompt, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := engine.Run(t.Context(), "third", nil); err == nil {
+		t.Fatal("used stale snapshot")
+	}
+	if loads != 3 || len(fake.requests) != 3 || len(engine.history) != 7 || engine.history[1].Content != "first" {
+		t.Fatal("unexpected snapshot lifetime")
+	}
+	for i, want := range []string{"v1:first", "v1:first", "v2:first"} {
+		msgs := fake.requests[i].Messages
+		if len(msgs) != 2+i*2 || msgs[1].Role != "user" || msgs[1].Content != want || strings.Contains(msgs[0].Content, "v1:") || msgs[0].Content != fake.requests[0].Messages[0].Content {
+			t.Fatalf("step %d: %+v", i, msgs)
+		}
+	}
+}
+
+func TestProjectContextBudget(t *testing.T) {
+	fake := &scriptedModel{}
+	engine := NewEngine(fake, []Tool{tools.NewReadFile(t.TempDir(), 100)}, 4)
+	engine.budget.MaxContextTokens = 1024
+	engine.SetProjectContext(func(context.Context) (string, error) { return strings.Repeat("x", 4096), nil })
+	if _, err := engine.Run(t.Context(), "first", nil); err == nil || !strings.Contains(err.Error(), "context budget exceeded") || len(fake.requests) != 0 || len(engine.history) != 0 {
+		t.Fatalf("unexpected oversized snapshot outcome: %v", err)
+	}
+}
+
+func TestSingleCallPromptOptIn(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "marker.txt"), []byte("green"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		fake := &scriptedModel{}
+		engine := NewEngine(fake, []Tool{tools.NewReadFile(dir, 100)}, 4)
+		engine.SetSingleCallProtocol(enabled)
+		if _, err := engine.Run(t.Context(), "read marker", nil); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(fake.requests[0].Messages[0].Content, "exactly ONE tool") != enabled {
+			t.Fatal("single-call guidance not scoped to selection")
+		}
+	}
+}
