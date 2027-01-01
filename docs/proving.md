@@ -163,3 +163,37 @@ go test -v -count=1 -run '^TestProvingGroundIVTransfer$' ./internal/agent
 **No additional completions on known tasks.** Both versions verified 20/24. IV took 117.41 s versus 119.85 s historically. Rotation passed twice without a failed check this time, but the same four attempts failed: pixels (three failed checks per attempt) and warehouse (one failed check and five tool errors in total per attempt). Reserving steps does not ensure a usable repair window. In particular, warehouse reached its first failed check too late for an edit, recheck and final answer.
 
 **Transfer:** rebate recovered after one failed check in each attempt. Dispatch passed directly twice. Both shelves attempts ended in engine errors with two failed checks apiece and incorrect files. This shows a successful repair on one new task, not that the repeated-failure reminder helped. No live success followed multiple failed checks. All three live gates remain red. Keep IV test-only; there is no demonstrated reason to change defaults.
+
+## PROVING GROUND V · earlier execution feedback
+
+Can the model use a counterexample **before** moving to the next file? This test-only comparison keeps IV's prompt, editor, worklist, step reservation and final verifier. It adds one source of feedback: after a successful write on replies 1–5, immediately run the trusted single-file arithmetic check on the saved expression. Return only its ordinary first error, if any, and focus the worklist back on that path. On success the tool text is unchanged. No preview on a failed edit or reply six, when another edit, check and `DONE` cannot fit.
+
+This is more verifier access, **not** a gain under equal checker work. A numerical counterexample includes the same input, actual value and expected scalar as a normal `check_rules` error. No reference expression, table of answers, hidden per-task hint, search or automatic rewrite is supplied. The checker reads the same bounded expression data through the same restricted AST interpreter. No generated executable code runs. A preview is neither a tool call by the model nor a successful verification. A wrong write remains a change, not a tool error. Only explicit full `check_rules`, then `DONE` and an independent final workspace check count. The eight-step, ten-tool, two-minute limits, exact replacements, 128-byte limit and strict single-call protocol are unchanged.
+
+[Receipts](proving5.jsonl) include every attempt, with extra work in `Preview`: `Checks` counts single-file previews; `Inputs` counts attempted integer evaluations (zero on parse failure; stop at first counterexample, otherwise 1,001); `Failures` counts failed previews; `Skipped` counts successful sixth-step writes without previews; `Nanos` measures these extra file reads, parses and checks in wall-clock nanoseconds. These are **additional** to unchanged first-useful-edit instrumentation, explicit checks and the final independent check. `FailedChecks` still counts only explicit verifier failures. Attempt times include all preview work and failures, not startup.
+
+### Reproduce
+
+Use the same dedicated 16K model and environment as IV. Start a fresh server for each live command. Rounds 1 and 2 are the two earlier six-task sets. Rounds 3 and 4 share the third server in that order: the three prior transfer tasks, then two new tasks (odometer digit and orchard allocation) designed after freezing the planner. Each attempt starts with fresh files. The two attempts per task are not independent; a repeat can reuse the server cache. No tuning between suites. Compare known tasks against the archived IV receipts, not a randomized timing control. There is no IV baseline on the new tasks.
+
+```sh
+go test -count=1 -run '^TestPreview(Contracts|Boundaries)$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundV$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundVPrevious$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundV(Recent|Transfer)$' ./internal/agent
+```
+
+### Results
+
+| Round | IV verified | V verified | V seconds | Verified/s | Previews (failed) | Inputs | Preview ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 · original + II | 10/12 | 12/12 | 56.07 | 0.214 | 36 (2) | 34,100 | 3.72 |
+| 2 · III transfer | 10/12 | 10/12 | 59.80 | 0.167 | 36 (8) | 28,064 | 2.45 |
+| 3 · IV transfer | 4/6 | 4/6 | 38.09 | 0.105 | 22 (10) | 12,184 | 1.31 |
+| 4 · new transfer | — | 2/4 | 24.61 | 0.081 | 10 (4) | 6,410 | 0.63 |
+
+**Known tasks: 26/30 versus 24/30.** The only changed outcome was pixels, now verified in both phases after one failed preview each. Both rebate attempts also recovered from one failed preview; IV had solved those with a later explicit check. Warehouse and shelves still failed twice each, with four failed previews per attempt. Across the 30 attempts V used 94 extra checks (74,348 input evaluations, 20 failures, two skipped previews, 7.47 ms measured checker time). Explicit check failures dropped from 14 to two, but that excludes the 20 earlier failures. Counting only tool errors would obscure this shift.
+
+The initial prompt token counts matched for all 30 attempts. IV took 152.65 s for 164 model calls and 6,778 generated tokens (0.157 verified tasks/s); V took 153.95 s for 154 calls and 6,828 tokens (0.169 verified tasks/s). **More completions, not less elapsed time.** A single recovered task repeated twice is not evidence of a general speedup.
+
+**New tasks:** orchard passed twice without needing feedback. Mileage failed twice with two failed previews per attempt. No new transfer success demonstrated a repair. Across all 34 attempts there were 104 extra stage checks, 80,758 evaluated inputs, 24 failed previews, two skips and 8.10 ms measured checker time. Only round 1 passed its all-attempts gate. Keep this experiment test-only.

@@ -25,6 +25,7 @@ type recoveryPlan struct {
 	touched map[string]bool
 	repair  string
 	domain  bool
+	preview func(string) error
 }
 
 func newRecovery(dir string, paths []string) *recoveryPlan {
@@ -106,6 +107,12 @@ func (t trackedTool) Run(ctx context.Context, raw []byte) (tools.Result, error) 
 		p.touched[a.Path] = true
 		if p.repair == a.Path {
 			p.repair = ""
+		}
+		if p.preview != nil {
+			if failure := p.preview(a.Path); failure != nil {
+				p.repair = a.Path
+				result.Content += "\nSTAGE CHECK FAILED: " + failure.Error() + "\nFix the saved expression now. Silently test your replacement on the counterexample. The full check_rules call is still required."
+			}
 		}
 	}
 	result.Content += "\n" + p.next()

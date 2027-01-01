@@ -91,6 +91,10 @@ func evalRule(expr ast.Expr, variable string, value int64) (int64, bool) {
 }
 
 func checkRule(dir string, r rule, variable string) error {
+	return checkRuleCounted(dir, r, variable, nil)
+}
+
+func checkRuleCounted(dir string, r rule, variable string, inputs *int) error {
 	data, err := os.ReadFile(filepath.Join(dir, r.file))
 	if err != nil {
 		return fmt.Errorf("read %s: %w", r.file, err)
@@ -101,6 +105,9 @@ func checkRule(dir string, r rule, variable string) error {
 		return fmt.Errorf("%s: expected one integer expression", r.file)
 	}
 	for i := 0; i <= 1000; i++ {
+		if inputs != nil {
+			(*inputs)++
+		}
 		got, ok := evalRule(expr, variable, int64(i))
 		if !ok {
 			return fmt.Errorf("%s: invalid arithmetic or variable at %s=%d", r.file, variable, i)
@@ -281,6 +288,12 @@ func runBenchmark(t *testing.T, suite []problem, planned, recovery bool) {
 }
 
 func runSuite(t *testing.T, suite []problem, planned, recovery, reserve bool) {
+	runMeasured(t, suite, planned, recovery, reserve, nil)
+}
+
+type previewFactory func(*provingGround, *meter, *previewStats) func(string) error
+
+func runMeasured(t *testing.T, suite []problem, planned, recovery, reserve bool, preview previewFactory) {
 	port := os.Getenv("HORIZON_PROVING_PORT")
 	if port == "" {
 		t.Skip("requires dedicated loopback SIN")
@@ -322,12 +335,17 @@ func runSuite(t *testing.T, suite []problem, planned, recovery, reserve bool) {
 			m := &meter{client: client}
 			var editor agent.Tool = ruleEditor{tools.NewEditFile(g.dir, 128), g}
 			var checker agent.Tool = g
+			var extra *previewStats
 			if recovery {
 				paths := make([]string, len(p.rules))
 				for i, r := range p.rules {
 					paths[i] = r.file
 				}
 				plan := newRecovery(g.dir, paths)
+				if preview != nil {
+					extra = &previewStats{}
+					plan.preview = preview(g, m, extra)
+				}
 				editor, checker = trackedTool{editor, plan, false}, trackedTool{checker, plan, true}
 				if reserve {
 					plan.domain = true
@@ -394,7 +412,8 @@ func runSuite(t *testing.T, suite []problem, planned, recovery, reserve bool) {
 				Correct, Checked         bool
 				FailedChecks, ToolErrors int
 				Cached, Prompt, Output   []int
-			}{p.name, sums[phase].Phase, outcome, strings.Count(text, "<tool_call>"), size, elapsed.Milliseconds(), g.first, correct, g.passed, g.failures, toolErrors, m.Cached, m.Prompt, m.Output})
+				Preview                  *previewStats `json:",omitempty"`
+			}{p.name, sums[phase].Phase, outcome, strings.Count(text, "<tool_call>"), size, elapsed.Milliseconds(), g.first, correct, g.passed, g.failures, toolErrors, m.Cached, m.Prompt, m.Output, extra})
 		}
 	}
 	for _, s := range sums {
