@@ -85,3 +85,48 @@ Set `HORIZON_PROVING_GUIDE` to reproduce each round. The same template is used f
 On the original six attempts, round 3 took about 27.45 s (0.219 verified/s) versus the historical `stop` result of 25.49 s (0.157 verified/s). **More work completed, not lower latency.** Both implementation attempts passed on the first verifier call. Both refactor attempts needed repair after a failed check and consumed all eight model steps. The six initial requests in each round started with zero restored tokens, all repeats with 656. These timings are exploratory observations from separate runs.
 
 **The expanded test is still red: 6/12.** Round 3 recovered debugging but lost both rotation attempts relative to round 2. Each rotation attempt recorded three tool errors without a completed verifier check. Pixels and calibration each reached eight responses, with two and three failed checks per attempt respectively. All six added attempts ended in engine errors with incorrect files despite a useful first edit. No round solved either pixels or calibration. There is no per-task best-of selection, no success credit for partial edits, and no production change.
+
+## PROVING GROUND III · state and repair
+
+Can an advisory planner reduce retries without seeing solutions? III runs **only in tests**. The original `TestProvingGround` and `TestProvingGroundII` use their previous behavior. This is a follow-up to II, not a repetition of its timing claims.
+
+The new wrapper has access to the supplied ordered paths and files, successful writes and ordinary tool errors. At the start and after a tool result it names the next file, reads the actual current contents, and shows that exact `old_text` as JSON data. A failed write does not advance the worklist. A `check_rules` error naming a known file moves that file to the front for repair; a successful repair does **not** count as verification. No extra calls to the interpreter, no generated replacement expressions from the wrapper, no access to expected functions, and no branching on task name, filename semantics or initial placeholder status. Each stage has the same public positional contract: the first uses `x`, later stages use `y`, independently over 0…1000. The original verifier still reports its first counterexample in the ordinary tool error.
+
+The same restricted `edit_file`, immutable integer checker, eight-step, ten-tool, two-minute budgets, single-call protocol and exact `DONE` requirement apply. A successful write to the last file, a correct final workspace, and even a `PASS` on step eight do **not** count as a completed task without the final `DONE`. The live tests fail on any unsuccessful attempt. All deadlines and failed attempts are included in aggregate task time; model/server startup is not. Files contain only arithmetic data, never executable model programs.
+
+### Experiment design
+
+Two development runs on the six projects from II. Compare verified completions, breaking ties by verified tasks per second over the whole run. No per-task selection. Both modes are shared across the suite:
+
+1. `current`: JSON state with path, current text and variable; exact-copy reminder and silent boundary checks.
+2. `domain`: use the tool's JSON field names directly. Reiterate that downstream stages must handle inputs even if unreachable from earlier stages, and restate the single-call rule. This changes multiple prompt details, not an isolated ablation.
+
+Freeze both modes, the selection rule and the new task set before the second development result. Evaluate only the selected mode once on six separate projects: deposit accounting, nested packages, badge numbering, warehouse reserve rounding, shared coordinates and batch counts. Each task runs twice, resetting files and agent state but retaining the server cache between attempts. This is transfer within one expression language and tool protocol, **not** independent software repositories. No tuning on the transfer results. The now-public prompts are no longer blind.
+
+Use the 16K Qwen3.6-35B-A3B server configuration from II and a fresh dedicated instance for each invocation. Set `HORIZON_PROVING_PORT`, `HORIZON_PROVING_CTX=16384` and `HORIZON_PROVING_MODEL` as above. The offline controls require no server.
+
+```sh
+go test -count=1 -run '^Test(RecoveryAfterFailedCheck|TransferContracts)$' ./internal/agent
+HORIZON_PROVING_RECOVERY=current go test -v -count=1 -run '^TestProvingGroundIII$' ./internal/agent
+HORIZON_PROVING_RECOVERY=domain go test -v -count=1 -run '^TestProvingGroundIII$' ./internal/agent
+```
+
+### Results · Radeon 8060S
+
+[All attempts and totals](proving3.jsonl) use the same fields as II. `round` 1 and 2 are development, 3 is transfer. The first development run verified both implementation, refactor and calibration attempts. Both debugging attempts ended after one response with no useful edit. Both pixel attempts finished with correct files but without final verification. Both rotation attempts reached a passing check on the last available step and had no step left for `DONE`. This is why reporting correct files alone would overstate success.
+
+| Development mode | Original | Added in II | Total | Elapsed | Verified/s |
+|---|---:|---:|---:|---:|---:|
+| II · adaptive (historical) | 6/6 | 0/6 | 6/12 | 74.30 s | 0.081 |
+| III · current | 4/6 | 2/6 | 6/12 | 60.30 s | 0.100 |
+| III · domain | 6/6 | 4/6 | **10/12** | 60.76 s | 0.165 |
+
+`domain` won on completion count. In both rotation attempts, the model encountered one failed check, repaired the files and completed verification within budget. Both calibration attempts passed directly. Pixel decoding failed twice with two failed checks each; the workspace remained incorrect in both attempts. The selected run verified five of six initial attempts in 34.81 s and five of six repeats in 25.95 s. There is no credit for partially fixed files. The historical and current runs were separate sessions, and repeated prompts are not independent; this is not a paired engine speedup. The expanded development test remains red.
+
+### Frozen transfer
+
+```sh
+HORIZON_PROVING_RECOVERY=domain go test -v -count=1 -run '^TestProvingGroundIIITransfer$' ./internal/agent
+```
+
+The selected mode verified **10/12** in **59.09 s** (0.169 verified tasks/s), five of six initial attempts in 33.90 s and five of six repeats in 25.19 s. Deposit, nesting, badges, coordinates and batching passed in both phases. Both warehouse attempts ended with engine errors, two failed checks apiece and incorrect workspaces. All ten successes passed without a failed check: this is evidence of task completion on new prompts, **not** of successful post-failure repair on the transfer set. No baseline was run on these prompts. The transfer test remains red; no production policy change.
