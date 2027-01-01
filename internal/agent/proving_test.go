@@ -201,8 +201,18 @@ func prepareProblem(t *testing.T, p problem) (*provingGround, string) {
 }
 
 func TestProvingVerifier(t *testing.T) {
-	solutions := [][]string{{"(x+11)/12", "7*y+4*((y+4)/5)"}, {"x/4", "y%60"}, {"(x+1)/2", "3*y+2", "5*y+9"}}
-	for j, p := range problems {
+	solutions := map[string][]string{
+		"implement":   {"(x+11)/12", "7*y+4*((y+4)/5)"},
+		"debug":       {"x/4", "y%60"},
+		"refactor":    {"(x+1)/2", "3*y+2", "5*y+9"},
+		"pixels":      {"x%256", "(y/32)%8", "(y/4)%8", "y%4"},
+		"rotation":    {"(x+3)%16", "(y/4)%4", "y%4+1"},
+		"calibration": {"(3*x+2)/5", "y*8+1", "y%7"},
+	}
+	for _, p := range allProblems() {
+		if len(solutions[p.name]) != len(p.rules) {
+			t.Fatal("missing solutions for", p.name)
+		}
 		g, _ := prepareProblem(t, p)
 		g.start = time.Now()
 		edit := ruleEditor{tools.NewEditFile(g.dir, 128), g}
@@ -225,7 +235,7 @@ func TestProvingVerifier(t *testing.T) {
 				}
 				old = "42"
 			}
-			if err := replace(r.file, old, solutions[j][i]); err != nil {
+			if err := replace(r.file, old, solutions[p.name][i]); err != nil {
 				t.Fatal(err)
 			}
 			if g.first == nil {
@@ -235,7 +245,7 @@ func TestProvingVerifier(t *testing.T) {
 		if _, err := g.Run(t.Context(), []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
-		old := solutions[j][0]
+		old := solutions[p.name][0]
 		for _, bad := range []string{"f(x)", "x/0", "x*1000000", "y", "0"} {
 			if err := replace(p.rules[0].file, old, bad); err != nil {
 				t.Fatal(err)
@@ -259,6 +269,10 @@ func provingJSON(t *testing.T, v any) {
 }
 
 func TestProvingGround(t *testing.T) {
+	runProvingGround(t, problems, false)
+}
+
+func runProvingGround(t *testing.T, suite []problem, planned bool) {
 	port := os.Getenv("HORIZON_PROVING_PORT")
 	if port == "" {
 		t.Skip("requires dedicated loopback SIN")
@@ -294,12 +308,25 @@ func TestProvingGround(t *testing.T) {
 		Seconds, VerifiedPerSecond float64
 	}
 	sums := []total{{Phase: "cold"}, {Phase: "repeat"}, {Phase: "all"}}
-	for _, p := range problems {
+	for _, p := range suite {
 		for phase := 0; phase < 2; phase++ {
 			g, prompt := prepareProblem(t, p)
 			m := &meter{client: client}
-			engine := agent.NewEngineWithBudget(m, []agent.Tool{ruleEditor{tools.NewEditFile(g.dir, 128), g}, g}, agent.Budget{MaxSteps: 8, MaxToolCalls: 10, MaxContextTokens: size - 512})
-			engine.SetSingleCallProtocol(os.Getenv("HORIZON_PROVING_LEGACY") != "1")
+			var editor agent.Tool = ruleEditor{tools.NewEditFile(g.dir, 128), g}
+			if planned {
+				paths := make([]string, len(p.rules))
+				initial := make([]string, len(p.rules))
+				for i, r := range p.rules {
+					paths[i] = r.file
+					initial[i] = r.initial
+				}
+				plan := newEditPlan(editor, paths)
+				editor = plan
+				guide := plan.guidance(t, initial)
+				prompt += "\n" + guide + "\n" + plan.next()
+			}
+			engine := agent.NewEngineWithBudget(m, []agent.Tool{editor, g}, agent.Budget{MaxSteps: 8, MaxToolCalls: 10, MaxContextTokens: size - 512})
+			engine.SetSingleCallProtocol(planned || os.Getenv("HORIZON_PROVING_LEGACY") != "1")
 			engine.SetWorkspaceInstructions("Revision " + p.name + ". " + ruleInstructions)
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			toolErrors := 0
