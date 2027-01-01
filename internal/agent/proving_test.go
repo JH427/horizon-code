@@ -273,6 +273,10 @@ func TestProvingGround(t *testing.T) {
 }
 
 func runProvingGround(t *testing.T, suite []problem, planned bool) {
+	runBenchmark(t, suite, planned, false)
+}
+
+func runBenchmark(t *testing.T, suite []problem, planned, recovery bool) {
 	port := os.Getenv("HORIZON_PROVING_PORT")
 	if port == "" {
 		t.Skip("requires dedicated loopback SIN")
@@ -313,7 +317,16 @@ func runProvingGround(t *testing.T, suite []problem, planned bool) {
 			g, prompt := prepareProblem(t, p)
 			m := &meter{client: client}
 			var editor agent.Tool = ruleEditor{tools.NewEditFile(g.dir, 128), g}
-			if planned {
+			var checker agent.Tool = g
+			if recovery {
+				paths := make([]string, len(p.rules))
+				for i, r := range p.rules {
+					paths[i] = r.file
+				}
+				plan := newRecovery(g.dir, paths)
+				editor, checker = trackedTool{editor, plan, false}, trackedTool{checker, plan, true}
+				prompt += "\n" + plan.guide(t) + "\n" + plan.next()
+			} else if planned {
 				paths := make([]string, len(p.rules))
 				initial := make([]string, len(p.rules))
 				for i, r := range p.rules {
@@ -325,8 +338,8 @@ func runProvingGround(t *testing.T, suite []problem, planned bool) {
 				guide := plan.guidance(t, initial)
 				prompt += "\n" + guide + "\n" + plan.next()
 			}
-			engine := agent.NewEngineWithBudget(m, []agent.Tool{editor, g}, agent.Budget{MaxSteps: 8, MaxToolCalls: 10, MaxContextTokens: size - 512})
-			engine.SetSingleCallProtocol(planned || os.Getenv("HORIZON_PROVING_LEGACY") != "1")
+			engine := agent.NewEngineWithBudget(m, []agent.Tool{editor, checker}, agent.Budget{MaxSteps: 8, MaxToolCalls: 10, MaxContextTokens: size - 512})
+			engine.SetSingleCallProtocol(recovery || planned || os.Getenv("HORIZON_PROVING_LEGACY") != "1")
 			engine.SetWorkspaceInstructions("Revision " + p.name + ". " + ruleInstructions)
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			toolErrors := 0
