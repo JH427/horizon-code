@@ -277,6 +277,10 @@ func runProvingGround(t *testing.T, suite []problem, planned bool) {
 }
 
 func runBenchmark(t *testing.T, suite []problem, planned, recovery bool) {
+	runSuite(t, suite, planned, recovery, false)
+}
+
+func runSuite(t *testing.T, suite []problem, planned, recovery, reserve bool) {
 	port := os.Getenv("HORIZON_PROVING_PORT")
 	if port == "" {
 		t.Skip("requires dedicated loopback SIN")
@@ -325,7 +329,14 @@ func runBenchmark(t *testing.T, suite []problem, planned, recovery bool) {
 				}
 				plan := newRecovery(g.dir, paths)
 				editor, checker = trackedTool{editor, plan, false}, trackedTool{checker, plan, true}
-				prompt += "\n" + plan.guide(t) + "\n" + plan.next()
+				if reserve {
+					plan.domain = true
+					r := newReserve(plan, func() int { return len(m.Prompt) })
+					editor, checker = reservedTool{editor, r, false}, reservedTool{checker, r, true}
+					prompt += "\n" + reserveGuide + "\n" + plan.next()
+				} else {
+					prompt += "\n" + plan.guide(t) + "\n" + plan.next()
+				}
 			} else if planned {
 				paths := make([]string, len(p.rules))
 				initial := make([]string, len(p.rules))
