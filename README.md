@@ -7,7 +7,7 @@ A local-first coding harness written in Go and tuned for Qwen3.8-27B on Horizon.
 **Local SIN:** `horizon-code -sin-model /path/to/model.gguf` starts and stops
 an owned loopback SIN server. Add `-sin-pipeline` for the optional Qwen3.8-27B
 or Qwen3.6-35B hybrid engine (4096 tokens by default, optional `-sin-ctx 16384`, trusted-session prefix cache). Omit the SIN flags to switch back. See the
-[SIN setup and smoke test](docs/sin.md). Add `-sin-forgelink` with the hybrid pipeline for [experimental layered reuse, explicit `-sin-source` files and the edit-and-test benchmark](docs/forgelink.md). [PROVING GROUND](docs/proving.md) tracks multi-file outcomes, including failures.
+[SIN setup and smoke test](docs/sin.md). Add `-sin-forgelink` with the hybrid pipeline for [experimental layered reuse, explicit `-sin-source` files and the edit-and-test benchmark](docs/forgelink.md). [PROVING GROUND II](docs/proving.md) tracks multi-file outcomes, including failures: 6/6 original attempts verified with adaptive guidance, 0/6 on the added tasks.
 
 ## Direction
 
