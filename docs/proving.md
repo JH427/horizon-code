@@ -130,3 +130,36 @@ HORIZON_PROVING_RECOVERY=domain go test -v -count=1 -run '^TestProvingGroundIIIT
 ```
 
 The selected mode verified **10/12** in **59.09 s** (0.169 verified tasks/s), five of six initial attempts in 33.90 s and five of six repeats in 25.19 s. Deposit, nesting, badges, coordinates and batching passed in both phases. Both warehouse attempts ended with engine errors, two failed checks apiece and incorrect workspaces. All ten successes passed without a failed check: this is evidence of task completion on new prompts, **not** of successful post-failure repair on the transfer set. No baseline was run on these prompts. The transfer test remains red; no production policy change.
+
+## PROVING GROUND IV · reserve the last two replies
+
+Can a tighter edit window prevent the model spending its last step on a repair it cannot verify? IV adds a **test-only** wrapper around III's domain worklist. All tasks receive the same guidance about truncation order, bounded cyclic quantities and independent input ranges. No task-name dispatch, example solutions, extra oracle calls or automatic repairs. The existing controls still apply: only listed `.rule` data, the same 128-byte editor and arithmetic interpreter, eight replies, ten calls, two minutes, a passing `check_rules` after the last change and a separate exact `DONE`. No model code is executed.
+
+- Count actual model replies from the existing usage meter. Refuse writes on replies seven and eight **before** touching the file. After the sixth edit opportunity, direct the model to check; if a known failing file still needs repair, tell it not to claim success. This reserves space but cannot force the model to use it correctly. The verifier and final response remain model responsibilities.
+- When at least three replies remain after a failed check, use the public failing path and current text from III. Ask the model to substitute the counterexample silently and reconsider range and rounding. On another failure for that file, suggest starting again from the contract instead of adding a correction constant. Count only failures with room to edit, check and finish. A four-file task with a first check on reply five permits **one** full repair cycle; the repeated-failure advice cannot help on that schedule.
+- Offline tests exercise repeated failures, reserved writes, unchanged verification and positive/negative fixture controls. The advisor receives no expected functions or control expressions. All earlier benchmark entry points retain their previous behavior.
+
+### Reproduce
+
+Use the same dedicated 16K server settings, model and environment as III. Start a fresh server for each live command. Each project has an initial attempt and one cache-eligible repeat with fresh files. A live command fails if **any** attempt fails.
+
+```sh
+go test -count=1 -run '^TestReserve(Contracts|Retries)$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundIV$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundIVPrevious$' ./internal/agent
+go test -v -count=1 -run '^TestProvingGroundIVTransfer$' ./internal/agent
+```
+
+### Results
+
+[Attempt and phase receipts](proving4.jsonl) follow III's schema. Rounds 1 and 2 replay the two known suites. Round 3 uses three new tasks written after freezing the planner: shelf coordinates, a rounded rebate and extracting a dispatch calculation. These probe related arithmetic patterns, not a new language or repository workflow. No tuning on transfer, and no III baseline on the new tasks. Times include failures but not server startup. Historical runs were not interleaved controls.
+
+| Suite | III domain (historical) | IV verified | IV elapsed | IV verified/s |
+|---|---:|---:|---:|---:|
+| 1 · original + II | 10/12 in 60.76 s | 10/12 | 57.00 s | 0.175 |
+| 2 · previous transfer | 10/12 in 59.09 s | 10/12 | 60.41 s | 0.166 |
+| 3 · new transfer | not run | 4/6 | 35.23 s | 0.114 |
+
+**No additional completions on known tasks.** Both versions verified 20/24. IV took 117.41 s versus 119.85 s historically. Rotation passed twice without a failed check this time, but the same four attempts failed: pixels (three failed checks per attempt) and warehouse (one failed check and five tool errors in total per attempt). Reserving steps does not ensure a usable repair window. In particular, warehouse reached its first failed check too late for an edit, recheck and final answer.
+
+**Transfer:** rebate recovered after one failed check in each attempt. Dispatch passed directly twice. Both shelves attempts ended in engine errors with two failed checks apiece and incorrect files. This shows a successful repair on one new task, not that the repeated-failure reminder helped. No live success followed multiple failed checks. All three live gates remain red. Keep IV test-only; there is no demonstrated reason to change defaults.
